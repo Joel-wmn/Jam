@@ -1507,6 +1507,22 @@ async function runSmoke(wc) {
   })()`)
   console.log('[smoke] trash:', JSON.stringify(trashFlow))
 
+  // 12.7b) 页面头部可见导出按钮：弹出 Markdown / HTML 两个格式选项
+  const exportFlow = await js(`(async () => {
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+    const btn = [...document.querySelectorAll('.head-right .icon-btn')].find(b => (b.title||'').includes('导出 Markdown'))
+    if (!btn) return { found: false }
+    btn.click()
+    await wait(100)
+    const menu = document.querySelector('.ctx-menu')
+    const labels = menu ? [...menu.querySelectorAll('.ctx-item')].map(b => (b.textContent||'').trim()) : []
+    if (menu) window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await wait(100)
+    return { found: true, labels, closed: !document.querySelector('.ctx-menu') }
+  })()`)
+  await shot('smoke-export-menu.png')
+  console.log('[smoke] export-menu:', JSON.stringify(exportFlow))
+
   // 12.8) 打开本地 .md：工具栏图标 -> BOM/UTF-8 与 GB18030 解码 -> 新建 md 页签；失败提示
   const os = require('os')
   const iconv = require('iconv-lite')

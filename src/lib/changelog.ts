@@ -17,10 +17,19 @@ export interface ChangeItem {
 }
 
 /** 当前版本号：左上角徽标与设置页展示 */
-export const APP_VERSION = '2.0.12'
+export const APP_VERSION = '2.0.13'
 
 /** 更新日志，按版本倒序（最新在前） */
 export const CHANGELOG: ChangeItem[] = [
+  {
+    version: '2.0.13',
+    date: '2026-11-30',
+    summary: '页面头部新增可见导出按钮，一键选择 Markdown 或 HTML',
+    changes: [
+      '页面头部新增「导出 Markdown / HTML」按钮，点击选择导出格式',
+      '导出内容与原有页签右键菜单一致，Markdown 页导出源码、富文本页导出正文',
+    ],
+  },
   {
     version: '2.0.12',
     date: '2026-11-30',
