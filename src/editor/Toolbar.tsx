@@ -12,6 +12,7 @@ import {
   Heading2,
   Heading3,
   Italic,
+  KeyRound,
   Link2,
   List,
   ListChecks,
@@ -29,12 +30,15 @@ import {
   SquareCode,
   Strikethrough,
   Table,
+  Table2,
   Trash2,
   Underline as UnderlineIcon,
   Undo2,
 } from 'lucide-react'
+import { NodeSelection } from '@tiptap/pm/state'
 import {
   adjustRowHeight,
+  findTablePosAt,
   getSelectionShape,
   getTableNodeWidth,
   setTableWidth,
@@ -47,6 +51,8 @@ interface Props {
   /** 正文宽度：0 = 自适应铺满；>0 固定 px */
   contentWidth?: number
   onContentWidth?: (w: number) => void
+  /** 插入账号密码卡片前询问标题；返回 null 表示取消插入 */
+  askCardTitle?: () => Promise<string | null>
 }
 
 const WIDTH_PRESETS = [
@@ -89,7 +95,7 @@ function Btn({
 const GRID_ROWS = 8
 const GRID_COLS = 10
 
-export function Toolbar({ editor, contentWidth = 0, onContentWidth }: Props) {
+export function Toolbar({ editor, contentWidth = 0, onContentWidth, askCardTitle }: Props) {
   const [linkOpen, setLinkOpen] = useState(false)
   const [linkValue, setLinkValue] = useState('')
   const inputRef = useRef<HTMLInputElement | null>(null)
@@ -139,6 +145,15 @@ export function Toolbar({ editor, contentWidth = 0, onContentWidth }: Props) {
   const setAlign = (textAlign: 'left' | 'center' | 'right') => updateSelectedCells(editor, { textAlign })
   const stepTableWidth = (delta: number) => setTableWidth(editor, (tableWidth || 720) + delta)
 
+  /** 整体选中当前表格：光标所在的 table 设为 NodeSelection，供控制框缩放/移动/删除 */
+  const selectWholeTable = () => {
+    const tablePos = findTablePosAt(editor.state.doc, editor.state.selection.from)
+    if (tablePos === null) return
+    if (!editor.state.doc.nodeAt(tablePos)) return
+    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, tablePos)))
+    editor.view.focus()
+  }
+
   /** 在文档末尾安全插入表格；光标在表格内时先退出，避免嵌套破坏已有内容 */
   const insertGridTable = (rows: number, cols: number) => {
     const ed = editor
@@ -157,6 +172,27 @@ export function Toolbar({ editor, contentWidth = 0, onContentWidth }: Props) {
     base.insertTable({ rows, cols, withHeaderRow: true }).run()
     setTableOpen(false)
     setTableHover(null)
+  }
+
+  /** 在正文末尾追加「分割线 + 标题 + 问题 + 卡片 + 分割线」，并滚动到新卡片 */
+  const insertCredentialCard = async () => {
+    const title = (await askCardTitle?.())?.trim()
+    if (!title) return
+    const ed = editor
+    const pos = ed.state.doc.content.size
+    ed.chain().focus().insertContentAt(pos, [
+      { type: 'horizontalRule' },
+      { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: title }] },
+      { type: 'paragraph', content: [{ type: 'text', text: '请填写以下账号信息：' }] },
+      { type: 'credentialCard' },
+      { type: 'horizontalRule' },
+    ]).run()
+    setTimeout(() => {
+      const cards = document.querySelectorAll('.ProseMirror .credential-card')
+      const last = cards[cards.length - 1] as HTMLElement | null
+      last?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+      last?.querySelector<HTMLInputElement>('.cc-input')?.focus()
+    }, 40)
   }
 
   const applyLink = () => {
@@ -309,6 +345,9 @@ export function Toolbar({ editor, contentWidth = 0, onContentWidth }: Props) {
           </div>
         )}
       </div>
+      <Btn title="追加账号密码卡片" onClick={insertCredentialCard}>
+        <KeyRound size={16} />
+      </Btn>
       <Btn title="分割线" onClick={() => chain().setHorizontalRule().run()}>
         <Minus size={16} />
       </Btn>
@@ -356,73 +395,97 @@ export function Toolbar({ editor, contentWidth = 0, onContentWidth }: Props) {
 
     {editor.isActive('table') && (
       <div className="table-toolbar">
-        <span className="tt-label">表格</span>
-        <Btn title="上方插入行" label="上行" onClick={() => chain().addRowBefore().run()}>
-          <Rows3 size={15} />
-        </Btn>
-        <Btn title="下方插入行" label="下行" onClick={() => chain().addRowAfter().run()}>
-          <Rows3 size={15} />
-        </Btn>
+        <span className="tt-group tt-head">
+          <span className="tt-label">表格</span>
+          {tableShape && (tableShape.rows > 1 || tableShape.cols > 1) && (
+            <span className="tt-shape">{tableShape.rows}×{tableShape.cols}</span>
+          )}
+        </span>
         <span className="tb-sep" />
-        <Btn title="左侧插入列" label="左列" onClick={() => chain().addColumnBefore().run()}>
-          <Columns3 size={15} />
-        </Btn>
-        <Btn title="右侧插入列" label="右列" onClick={() => chain().addColumnAfter().run()}>
-          <Columns3 size={15} />
-        </Btn>
+        {/* 选择：单元格区域 / 整表整体选中 */}
+        <span className="tt-group">
+          <Btn
+            title="选区：按住 Shift 点其他单元格，或 Shift+方向键 / Shift+拖拽选择一片单元格"
+            label="选区"
+            onClick={() => startCellSelection(editor)}
+          >
+            <MousePointer2 size={15} />
+          </Btn>
+          <Btn title="选中整个表格（选中后可缩放、移动、删除）" label="整表" onClick={selectWholeTable}>
+            <Table2 size={15} />
+          </Btn>
+        </span>
         <span className="tb-sep" />
-        <Btn
-          title="区域选择：再按 Shift+方向键扩展，或 Shift+拖拽单元格"
-          label="选区"
-          onClick={() => startCellSelection(editor)}
-        >
-          <MousePointer2 size={15} />
-        </Btn>
-        {tableShape && (tableShape.rows > 1 || tableShape.cols > 1) && (
-          <span className="tt-label">{tableShape.rows}×{tableShape.cols}</span>
-        )}
-        <Btn title="左对齐" label="左" onClick={() => setAlign('left')}>
-          <AlignLeft size={15} />
-        </Btn>
-        <Btn title="居中对齐" label="中" onClick={() => setAlign('center')}>
-          <AlignCenter size={15} />
-        </Btn>
-        <Btn title="右对齐" label="右" onClick={() => setAlign('right')}>
-          <AlignRight size={15} />
-        </Btn>
+        {/* 插入行列：上 / 下 / 左 / 右 */}
+        <span className="tt-group">
+          <Btn title="上方插入行" label="上行" onClick={() => chain().addRowBefore().run()}>
+            <Rows3 size={15} />
+          </Btn>
+          <Btn title="下方插入行" label="下行" onClick={() => chain().addRowAfter().run()}>
+            <Rows3 size={15} />
+          </Btn>
+          <Btn title="左侧插入列" label="左列" onClick={() => chain().addColumnBefore().run()}>
+            <Columns3 size={15} />
+          </Btn>
+          <Btn title="右侧插入列" label="右列" onClick={() => chain().addColumnAfter().run()}>
+            <Columns3 size={15} />
+          </Btn>
+        </span>
         <span className="tb-sep" />
-        <Btn title="合并选中单元格" label="合并" disabled={!mergeable} onClick={() => chain().mergeCells().run()}>
-          <Combine size={15} />
-        </Btn>
-        <Btn title="拆分选中单元格" label="拆分" disabled={!splittable} onClick={() => chain().splitCell().run()}>
-          <Split size={15} />
-        </Btn>
+        {/* 单元格对齐 */}
+        <span className="tt-group">
+          <Btn title="单元格左对齐" label="左" onClick={() => setAlign('left')}>
+            <AlignLeft size={15} />
+          </Btn>
+          <Btn title="单元格居中对齐" label="中" onClick={() => setAlign('center')}>
+            <AlignCenter size={15} />
+          </Btn>
+          <Btn title="单元格右对齐" label="右" onClick={() => setAlign('right')}>
+            <AlignRight size={15} />
+          </Btn>
+        </span>
         <span className="tb-sep" />
-        <Btn title="表格宽度 +80px" label="宽+" onClick={() => stepTableWidth(80)}>
-          <Maximize2 size={15} />
-        </Btn>
-        <Btn title="表格宽度 -80px" label="宽-" onClick={() => stepTableWidth(-80)}>
-          <Minimize2 size={15} />
-        </Btn>
-        <Btn title="表格宽度恢复自适应" label="自适应" onClick={() => setTableWidth(editor, null)}>
-          <MoveHorizontal size={15} />
-        </Btn>
-        <Btn title="行高 +8px" label="行高+" onClick={() => adjustRowHeight(editor, 8)}>
-          <MoveVertical size={15} />
-        </Btn>
-        <Btn title="行高 -8px" label="行高-" onClick={() => adjustRowHeight(editor, -8)}>
-          <MoveVertical size={15} />
-        </Btn>
+        {/* 单元格操作 */}
+        <span className="tt-group">
+          <Btn title="合并选中单元格" label="合并" disabled={!mergeable} onClick={() => chain().mergeCells().run()}>
+            <Combine size={15} />
+          </Btn>
+          <Btn title="拆分选中单元格" label="拆分" disabled={!splittable} onClick={() => chain().splitCell().run()}>
+            <Split size={15} />
+          </Btn>
+        </span>
         <span className="tb-sep" />
-        <Btn title="删除当前行" label="删行" onClick={() => chain().deleteRow().run()}>
-          <Trash2 size={15} />
-        </Btn>
-        <Btn title="删除当前列" label="删列" onClick={() => chain().deleteColumn().run()}>
-          <Trash2 size={15} />
-        </Btn>
-        <Btn title="删除整个表格" label="删表" onClick={() => chain().deleteTable().run()}>
-          <Trash2 size={15} />
-        </Btn>
+        {/* 尺寸 */}
+        <span className="tt-group">
+          <Btn title="表格宽度 +80px" label="宽+" onClick={() => stepTableWidth(80)}>
+            <Maximize2 size={15} />
+          </Btn>
+          <Btn title="表格宽度 -80px" label="宽-" onClick={() => stepTableWidth(-80)}>
+            <Minimize2 size={15} />
+          </Btn>
+          <Btn title="表格宽度恢复自适应" label="自适应" onClick={() => setTableWidth(editor, null)}>
+            <MoveHorizontal size={15} />
+          </Btn>
+          <Btn title="行高 +8px" label="行高+" onClick={() => adjustRowHeight(editor, 8)}>
+            <MoveVertical size={15} />
+          </Btn>
+          <Btn title="行高 -8px" label="行高-" onClick={() => adjustRowHeight(editor, -8)}>
+            <MoveVertical size={15} />
+          </Btn>
+        </span>
+        <span className="tb-sep" />
+        {/* 删除 */}
+        <span className="tt-group">
+          <Btn title="删除当前行" label="删行" onClick={() => chain().deleteRow().run()}>
+            <Trash2 size={15} />
+          </Btn>
+          <Btn title="删除当前列" label="删列" onClick={() => chain().deleteColumn().run()}>
+            <Trash2 size={15} />
+          </Btn>
+          <Btn title="删除整个表格" label="删表" onClick={() => chain().deleteTable().run()}>
+            <Trash2 size={15} />
+          </Btn>
+        </span>
       </div>
     )}
     </>
