@@ -459,6 +459,13 @@ export default function App() {
               onMdLayout={(next) => store.setUi({ mdLayout: next })}
               contentWidth={contentWidth}
               onContentWidth={(w) => store.setUi({ contentWidth: w })}
+              askCardTitle={async () => {
+                const title = await dlg.prompt({ title: '新卡片标题', value: activeTab!.title })
+                if (!title?.trim()) return null
+                const next = title.trim()
+                store.renameTab(activeTab!.id, next)
+                return next
+              }}
             />
           </>
         )}

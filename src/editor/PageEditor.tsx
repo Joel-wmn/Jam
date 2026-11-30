@@ -24,7 +24,6 @@ import { sanitizePastedHtml } from '../lib/sanitize'
 import { mdToDocHtml } from '../lib/markdown'
 import { saveAttachment } from '../lib/attachments'
 import { toast } from '../lib/toast'
-import { Columns3, MousePointer2, Rows3 } from 'lucide-react'
 import {
   findTablePosAt,
   getCellInfoAtPos,
@@ -53,6 +52,8 @@ interface Props {
   /** 正文内容区宽度：0 = 自适应铺满；>0 固定宽度（超出可视区时横向滚动） */
   contentWidth?: number
   onContentWidth?: (w: number) => void
+  /** 插入账号密码卡片前询问标题；返回 null 表示取消插入 */
+  askCardTitle?: () => Promise<string | null>
 }
 
 /** 每个页记住自己的滚动位置与光标，切换页签回来时接着看（key 为页签 id） */
@@ -170,6 +171,7 @@ export function PageEditor({
   onMdLayout,
   contentWidth = 0,
   onContentWidth,
+  askCardTitle,
 }: Props) {
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
@@ -183,9 +185,6 @@ export function PageEditor({
   const bodyRef = useRef<HTMLDivElement>(null)
   const editorRef = useRef<Editor | null>(null)
   const cellDragRef = useRef<{ tablePos: number; row: number; col: number } | null>(null)
-
-  // 表格悬浮手柄：悬停单元格时在右下角出现「选中 / 插行 / 插列」快捷按钮
-  const [tableHandle, setTableHandle] = useState<{ top: number; left: number; pos: number; tablePos: number } | null>(null)
 
   /** Shift+鼠标按下单元格：启动区域选择；移动时由 onTableMouseOver 扩展 */
   const onEditorMouseDown = (e: React.MouseEvent) => {
@@ -211,10 +210,7 @@ export function PageEditor({
   const onTableMouseOver = (e: React.MouseEvent) => {
     if (!editor || mode !== 'rich') return
     const cell = (e.target as HTMLElement).closest('td, th') as HTMLElement | null
-    if (!cell || !scrollRef.current?.contains(cell)) {
-      setTableHandle(null)
-      return
-    }
+    if (!cell || !scrollRef.current?.contains(cell)) return
 
     // Shift+拖拽：扩展单元格区域选区
     const drag = cellDragRef.current
@@ -227,46 +223,7 @@ export function PageEditor({
       }
       const info = getCellInfoAtPos(editor.state.doc, pos)
       if (info) setCellRange(editor, drag.row, drag.col, info.row, info.col)
-      return
     }
-
-    const cr = cell.getBoundingClientRect()
-    const br = (bodyRef.current || scrollRef.current).getBoundingClientRect()
-    const top = cr.bottom - br.top + 2
-    const left = cr.right - br.left
-    let pos = 0
-    try {
-      pos = editor.view.posAtDOM(cell, 0)
-    } catch {
-      setTableHandle(null)
-      return
-    }
-    const tablePos = findTablePosAt(editor.state.doc, pos)
-    if (tablePos === null) {
-      setTableHandle(null)
-      return
-    }
-    setTableHandle((prev) =>
-      prev && prev.pos === pos && prev.top === top && prev.left === left && prev.tablePos === tablePos
-        ? prev
-        : { top, left, pos, tablePos }
-    )
-  }
-
-  const runTableSelect = () => {
-    if (!editor || !tableHandle) return
-    if (!editor.state.doc.nodeAt(tableHandle.tablePos)) return
-    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, tableHandle.tablePos)))
-    editor.view.focus()
-    setTableHandle(null)
-  }
-
-  const runTableInsert = (kind: 'row' | 'col') => {
-    if (!editor || !tableHandle) return
-    const chain = editor.chain().focus().setTextSelection(tableHandle.pos)
-    if (kind === 'row') chain.addRowAfter().run()
-    else chain.addColumnAfter().run()
-    setTableHandle(null)
   }
 
   const extensions = useMemo(
@@ -493,20 +450,19 @@ export function PageEditor({
           editor={editor}
           contentWidth={contentWidth}
           onContentWidth={(w) => onContentWidth?.(w)}
+          askCardTitle={askCardTitle}
         />
       )}
       <div
         className="editor-body"
         ref={bodyRef}
         style={mode === 'md' ? { display: 'none' } : undefined}
-        onMouseLeave={() => setTableHandle(null)}
       >
         <div
           className="editor-scroll"
           ref={scrollRef}
           onMouseDown={onEditorMouseDown}
           onMouseOver={onTableMouseOver}
-          onScroll={() => setTableHandle((h) => (h ? null : h))}
         >
           <div className="editor-canvas" style={{ width: contentWidth ? `${contentWidth}px` : '100%' }}>
             <EditorContent editor={editor} />
@@ -514,34 +470,6 @@ export function PageEditor({
         </div>
         {showOutline && <Outline editor={editor} />}
         {mode === 'rich' && editor && <ObjectFrame editor={editor} />}
-        {tableHandle && mode === 'rich' && (
-          <div className="table-hover-bar" style={{ top: tableHandle.top, left: tableHandle.left }}>
-            <button
-              type="button"
-              title="选中整个表格"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={runTableSelect}
-            >
-              <MousePointer2 size={13} /> 选中
-            </button>
-            <button
-              type="button"
-              title="在此行下方插入行"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => runTableInsert('row')}
-            >
-              <Rows3 size={13} /> 插行
-            </button>
-            <button
-              type="button"
-              title="在此列右侧插入列"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => runTableInsert('col')}
-            >
-              <Columns3 size={13} /> 插列
-            </button>
-          </div>
-        )}
       </div>
       {mode === 'md' && (
         <MarkdownPane

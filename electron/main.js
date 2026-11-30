@@ -1234,23 +1234,18 @@ async function runSmoke(wc) {
     const after = cbCount()
     const deleted = after === before - 1
 
-    // 5) 表格悬浮三按钮（选中 / 插行 / 插列）+ 双击进入单元格编辑
+    // 5) 表格工具栏固定按钮（整表 / 插行 / 插列）+ 无悬浮条 + 双击进入单元格编辑
     ed.commands.setTextSelection(1)
     await wait(120)
     const td = document.querySelector('.ProseMirror table td, .ProseMirror table th')
     let tableSel = null, tableFrame = false, dblSel = null
-    let hoverBtns = 0, rowsBefore = 0, rowsAfter = 0, colsBefore = 0, colsAfter = 0
+    let hoverBarGone = false, rowsBefore = 0, rowsAfter = 0, colsBefore = 0, colsAfter = 0
     if (td) {
       const tr = td.getBoundingClientRect()
       const tx = tr.left + 8, ty = tr.top + 8
-      const hover = async () => {
-        const t = document.querySelector('.ProseMirror table td, .ProseMirror table th')
-        if (!t) return null
-        const r = t.getBoundingClientRect()
-        fire(t, 'mouseover', { clientX: r.left + 8, clientY: r.top + 8 })
-        await wait(160)
-        return document.querySelector('.table-hover-bar')
-      }
+      fire(td, 'mouseover', { clientX: tx, clientY: ty })
+      await wait(180)
+      hoverBarGone = !document.querySelector('.table-hover-bar')
       const gridCount = () => {
         let rows = 0, cols = 0
         ed.state.doc.descendants((node) => {
@@ -1262,27 +1257,24 @@ async function runSmoke(wc) {
         })
         return { rows, cols }
       }
-      fire(td, 'mouseover', { clientX: tx, clientY: ty })
-      await wait(180)
-      const bar = document.querySelector('.table-hover-bar')
-      hoverBtns = bar ? bar.querySelectorAll('button').length : 0
       const g0 = gridCount()
       rowsBefore = g0.rows; colsBefore = g0.cols
 
-      // 插行
-      const rowBtn = bar && [...bar.querySelectorAll('button')].find((b) => (b.title || '').includes('插入行'))
+      const tbBtn = (label) => {
+        const bar = document.querySelector('.table-toolbar')
+        return bar && [...bar.querySelectorAll('button')].find((b) => (b.textContent || '').trim() === label)
+      }
+      // 插行（工具栏「下行」按钮 = 悬浮条原「插行」）
+      const rowBtn = tbBtn('下行')
       if (rowBtn) { rowBtn.click(); await wait(180) }
-      const g1 = gridCount()
-      // 插列（悬浮条重建后重新取按钮）
-      const bar2 = await hover()
-      const colBtn = bar2 && [...bar2.querySelectorAll('button')].find((b) => (b.title || '').includes('插入列'))
+      // 插列（工具栏「右列」按钮 = 悬浮条原「插列」）
+      const colBtn = tbBtn('右列')
       if (colBtn) { colBtn.click(); await wait(180) }
       const g2 = gridCount()
       rowsAfter = g2.rows; colsAfter = g2.cols
 
-      // 选中（悬浮条重建后重新取按钮）
-      const bar3 = await hover()
-      const selBtn = bar3 && [...bar3.querySelectorAll('button')].find((b) => (b.title || '').includes('选中整个表格'))
+      // 整表（工具栏「整表」按钮 = 悬浮条原「选中」）
+      const selBtn = tbBtn('整表')
       if (selBtn) selBtn.click()
       await wait(200)
       tableSel = !!ed.state.selection.node ? 'NodeSelection' : 'TextSelection'
@@ -1304,7 +1296,7 @@ async function runSmoke(wc) {
       widthBefore, widthAfter, resized: widthAfter > widthBefore,
       idxBefore, idxAfter, moved: idxAfter !== idxBefore,
       selBeforeDel, deleted,
-      hoverBtns, rowsBefore, rowsAfter, colsBefore, colsAfter,
+      hoverBarGone, rowsBefore, rowsAfter, colsBefore, colsAfter,
       inserted: rowsAfter === rowsBefore + 1 && colsAfter === colsBefore + 1,
       tableSel, tableFrame, dblSel,
     }
@@ -1326,7 +1318,7 @@ async function runSmoke(wc) {
     }
     const cardNode = () => {
       let n = null
-      ed.state.doc.descendants((node) => { if (!n && node.type.name === 'credentialCard') n = node })
+      ed.state.doc.descendants((node) => { if (node.type.name === 'credentialCard') n = node })
       return n
     }
     const setInput = (el, value) => {
@@ -1335,13 +1327,41 @@ async function runSmoke(wc) {
       el.dispatchEvent(new Event('input', { bubbles: true }))
     }
 
+    const findActiveTab = () => {
+      const d = window.__store?.data
+      const id = d?.ui?.activeTabId
+      if (!d || !id) return null
+      for (const nb of d.notebooks) for (const sec of nb.sections) for (const pg of sec.pages) {
+        const t = pg.tabs.find((x) => x.id === id)
+        if (t) return t
+      }
+      return null
+    }
+    const newTitle = '冒烟账号标题'
     const before = countCards()
     const btn = document.querySelector('.toolbar .tb-btn[title="追加账号密码卡片"]')
     if (!btn) return { err: 'no credential button' }
     btn.click()
-    await wait(280)
+    await wait(200)
+    const input = document.querySelector('.modal-input')
+    if (!input) return { err: 'no title dialog' }
+    setInput(input, newTitle)
+    const ok = document.querySelector('.modal-actions .btn-primary')
+    if (!ok) return { err: 'no dialog confirm' }
+    ok.click()
+    await wait(300)
     const after = countCards()
-    const cardEl = document.querySelector('.ProseMirror .credential-card')
+    const newCard = { heading: 0, question: 0, hr: 0 }
+    ed.state.doc.descendants((node) => {
+      if (node.type.name === 'heading' && node.textContent === newTitle) newCard.heading++
+      if (node.type.name === 'horizontalRule') newCard.hr++
+      if (node.type.name === 'paragraph' && node.textContent === '请填写以下账号信息：') newCard.question++
+    })
+    const outlineHasTitle = [...document.querySelectorAll('.outline-item')].some((el) => el.textContent === newTitle)
+    const titleSynced = findActiveTab()?.title === newTitle
+    const cardEls = [...document.querySelectorAll('.ProseMirror .credential-card')]
+    const cardEl = cardEls[cardEls.length - 1] || null
+    const cardBox = cardEl ? { width: Math.round(cardEl.getBoundingClientRect().width), display: getComputedStyle(cardEl).display } : null
     const card = cardEl ? {
       fields: cardEl.querySelectorAll('.cc-input').length,
       eye: !!cardEl.querySelector('.cc-eye'),
@@ -1362,7 +1382,7 @@ async function runSmoke(wc) {
     const eye = cardEl && cardEl.querySelector('.cc-eye')
     if (eye) eye.click()
     await wait(180)
-    const revealedCard = document.querySelector('.ProseMirror .credential-card')
+    const revealedCard = [...document.querySelectorAll('.ProseMirror .credential-card')].pop() || null
     const revealed = revealedCard ? {
       type: revealedCard.querySelector('.cc-password')?.type || null,
       revealed: revealedCard.dataset.revealed,
@@ -1376,7 +1396,7 @@ async function runSmoke(wc) {
     const eye2 = revealedCard && revealedCard.querySelector('.cc-eye')
     if (eye2) eye2.click()
     await wait(180)
-    const hiddenCard = document.querySelector('.ProseMirror .credential-card')
+    const hiddenCard = [...document.querySelectorAll('.ProseMirror .credential-card')].pop() || null
     const hidden = hiddenCard ? {
       type: hiddenCard.querySelector('.cc-password')?.type || null,
       revealed: hiddenCard.dataset.revealed,
@@ -1385,10 +1405,35 @@ async function runSmoke(wc) {
       icon: hiddenCard.querySelector('.cc-eye svg')?.getAttribute('class') || null,
     } : null
 
+    // 相邻再插一张卡片：宽画布并排、窄画布换行
+    let cardPos = -1
+    let cardSize = 0
+    ed.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'credentialCard') { cardPos = pos; cardSize = node.nodeSize }
+    })
+    if (cardPos >= 0) ed.chain().insertContentAt(cardPos + cardSize, { type: 'credentialCard' }).run()
+    await wait(220)
+    const pair = () => [...document.querySelectorAll('.ProseMirror .credential-card')].slice(-2).map((el) => el.getBoundingClientRect().top)
+    const canvas = document.querySelector('.editor-canvas')
+    const prevWidth = canvas ? canvas.style.width : ''
+    if (canvas) canvas.style.width = '1400px'
+    await wait(180)
+    const wideTop = pair()
+    if (canvas) canvas.style.width = '420px'
+    await wait(180)
+    const narrowTop = pair()
+    if (canvas) canvas.style.width = prevWidth
+    await wait(120)
+    const sideBySide = wideTop.length === 2 && Math.abs(wideTop[0] - wideTop[1]) < 40
+    const wrapsOnNarrow = narrowTop.length === 2 && Math.abs(narrowTop[0] - narrowTop[1]) > 40
+
     if (cardEl) cardEl.scrollIntoView({ block: 'center' })
     await wait(120)
     return {
-      added: after === before + 1, before, after, card,
+      added: after === before + 1, before, after, card, cardBox,
+      sideBySide, wrapsOnNarrow,
+      titleSynced, outlineHasTitle, newCard,
+      fixedWidth: cardBox?.width === 300,
       saved: saved ? { name: saved.name, account: saved.account, password: saved.password } : null,
       revealed, hidden,
       toggledOn: revealed?.type === 'text' && revealed.revealed === 'true' && revealed.pressed === 'true' && (revealed.icon || '').includes('eye-off'),
