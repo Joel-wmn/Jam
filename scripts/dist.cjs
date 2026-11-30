@@ -59,7 +59,7 @@ function main() {
   }
 
   // 找到生成的便携 exe
-  const exeName = 'Jam-2.0.12-portable.exe'
+  const exeName = 'Jam-2.0.13-portable.exe'
   const src = path.join(tmpDir, exeName)
   const found = fs.existsSync(src)
     ? src

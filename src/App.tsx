@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { FileCode2, FilePlus2, FolderOpen, Moon, PanelRight, Plus, Search, Settings, Star, Sun, X } from 'lucide-react'
+import { Download, FileCode2, FilePlus2, FolderOpen, Moon, PanelRight, Plus, Search, Settings, Star, Sun, X } from 'lucide-react'
 import { locatePage, locateTab, locateTabIndex, useStore, visibleTabs } from './store'
 import { storage } from './lib/storage'
 import { formatFullTime, formatTime } from './lib/utils'
@@ -211,6 +211,15 @@ export default function App() {
 
   const openMenu = (x: number, y: number, items: MenuItem[]) => setMenu({ x, y, items })
 
+  const openExportMenu = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (!activeTab) return
+    const r = e.currentTarget.getBoundingClientRect()
+    openMenu(r.right - 8, r.bottom + 4, [
+      { label: '导出 Markdown', onClick: () => void voidExportTab(activeTab, 'md') },
+      { label: '导出 HTML', onClick: () => void voidExportTab(activeTab, 'html') },
+    ])
+  }
+
   const addPage = async () => {
     const sec = pageLoc?.section || null
     if (!sec) {
@@ -395,6 +404,15 @@ export default function App() {
               <div className="head-right">
                 <span className={`save-dot ${store.saveState}`} title={saveText} />
                 <span className="save-text">{saveText}</span>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title="导出 Markdown / HTML"
+                  aria-label="导出 Markdown / HTML"
+                  onClick={openExportMenu}
+                >
+                  <Download size={16} />
+                </button>
                 <button
                   type="button"
                   className="icon-btn"
