@@ -510,36 +510,67 @@ async function runSmoke(wc) {
   console.log('[smoke] outline-jump:', JSON.stringify(outlineJump))
   await shot('smoke-outline.png')
 
-  // 8) 页签级联 + 收藏常驻（中栏选中页面 → 顶部只显示该页面页签 + 全库收藏页签）
-  //    a) 级联显示；b) 收藏页签跨页面常驻；c) 取消收藏后消失；d) 空页面空状态；e) 顶部加号；f) Ctrl+Tab；g) 关闭回退
-  // 记录 A / B（两步不同页面，各有 1 个页签）
+  // 8) 页签双区展示：顶层 = 当前选中 + 收藏常驻；下级 = 当前页其余（未选中未收藏），严格互斥
+  //    a) 选中 A 顶层只 1 个、下级 N-1 个；b) 收藏 B 页签跨页常驻顶层；c) 取消收藏消失；
+  //    d) 点击下级页签切换并上移；e) 切页面两级同步；f) 空页面；g) 顶部加号；h) Ctrl+Tab；i) 关闭回退
+  // 选 A（页签最多的页面，>=2）与 B（另一个有页签的页面）
   await js(`(() => {
     const s = window.__store
-    const pages = s.data.notebooks.flatMap(n=>n.sections).flatMap(s=>s.pages)
-    window.__cascadeA = pages.find(p=>p.tabs.length)
-    window.__cascadeB = pages.find(p=>p.tabs.length && p.id!==window.__cascadeA.id)
+    const pages = s.data.notebooks.flatMap(n=>n.sections).flatMap(s=>s.pages).filter(p=>p.tabs.length)
+    pages.sort((a,b)=>b.tabs.length-a.tabs.length)
+    window.__cascadeA = pages[0]
+    window.__cascadeB = pages.find(p=>p.id!==window.__cascadeA.id) || pages[0]
     s.selectPage(window.__cascadeA.id)
     return true
   })()`)
   await sleep(500)
-  const titlesA = await js(`[...document.querySelectorAll('.tab-title')].map(t=>t.textContent)`)
-  // 收藏 B 的页签，选中 A：B 页签应常驻
+  // 快照：顶层 id/title、下级 id/title、active
+  const zone = () => js(`(() => ({
+    topIds: [...document.querySelectorAll('.tab-bar .tab')].map(e=>e.getAttribute('data-tab-id')),
+    topTitles: [...document.querySelectorAll('.tab-bar .tab-title')].map(e=>e.textContent),
+    subIds: [...document.querySelectorAll('.sub-tab')].map(e=>e.getAttribute('data-sub-tab-id')),
+    subTitles: [...document.querySelectorAll('.sub-tab .sub-tab-title')].map(e=>e.textContent),
+    activeId: window.__store.data.ui.activeTabId,
+  }))()`)
+  const zoneA = await zone()
+  // 收藏 B 的页签，选中 A：B 页签应常驻顶层
   await js(`(() => { const s=window.__store; s.toggleTabFavorite(window.__cascadeB.tabs[0].id); s.selectPage(window.__cascadeA.id); return true })()`)
-  await sleep(500)
-  const titlesWithFav = await js(`[...document.querySelectorAll('.tab-title')].map(t=>t.textContent)`)
-  // 取消收藏：B 页签应从顶部消失
+  await sleep(400)
+  const zoneWithFav = await zone()
+  // 取消收藏：B 页签应从顶层消失
   await js(`(() => { const s=window.__store; s.toggleTabFavorite(window.__cascadeB.tabs[0].id); s.selectPage(window.__cascadeA.id); return true })()`)
-  await sleep(500)
-  const titlesNoFav = await js(`[...document.querySelectorAll('.tab-title')].map(t=>t.textContent)`)
+  await sleep(400)
+  const zoneNoFav = await zone()
+  // 点击下级第一个页签 → 它上移顶层成为 active，原 active 下移
+  const subFirstId = zoneNoFav.subIds[0]
+  if (subFirstId) {
+    await js(`(() => { const e=document.querySelector('.sub-tab[data-sub-tab-id="${subFirstId}"]'); if(e) e.click(); return !!e })()`)
+    await sleep(400)
+  }
+  const zoneAfterSubClick = await zone()
+  // 关闭可能残留的搜索弹窗（Escape 绑定在 input 上，这里直接派发到输入框）
+  await js(`(() => { const i=document.querySelector('.search-input-row input'); if(i) i.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})); return !!i })()`)
+  await sleep(200)
+  await shot('smoke-two-tier-tabs.png')
   const cascade = await js(`(() => {
     const A = window.__cascadeA, B = window.__cascadeB
-    const titlesA = ${JSON.stringify(titlesA)}
-    const titlesWithFav = ${JSON.stringify(titlesWithFav)}
-    const titlesNoFav = ${JSON.stringify(titlesNoFav)}
-    const onlyA = titlesA.length === A.tabs.length
-    const favPersists = titlesWithFav.includes(B.tabs[0].title) && titlesWithFav.length === A.tabs.length + 1
-    const favGone = !titlesNoFav.includes(B.tabs[0].title)
-    return { onlyA, favPersists, favGone, aTabs: A.tabs.length, withFav: titlesWithFav.length, titlesWithFav, titlesNoFav }
+    const zA = ${JSON.stringify(zoneA)}, zFav = ${JSON.stringify(zoneWithFav)}, zNo = ${JSON.stringify(zoneNoFav)}, zClick = ${JSON.stringify(zoneAfterSubClick)}
+    const aTabIds = A.tabs.map(t=>t.id)
+    const overlap = zA.topIds.filter(id=>zA.subIds.includes(id))
+    const activeInTop = zA.topIds.includes(zA.activeId)
+    const activeNotInSub = !zA.subIds.includes(zA.activeId)
+    // A 页签被完整分区：active 在顶层，其余（未收藏）在下级，不重不漏
+    const partitionOk = aTabIds.every(id =>
+      (id === zA.activeId ? zA.topIds.includes(id) && !zA.subIds.includes(id)
+        : zA.subIds.includes(id) && !zA.topIds.includes(id)))
+    const favPersists = zFav.topIds.includes(B.tabs[0].id)
+    const favGone = !zNo.topIds.includes(B.tabs[0].id)
+    const subClickedUp = ${JSON.stringify(subFirstId)}
+      ? (zClick.activeId === ${JSON.stringify(subFirstId)} && zClick.topIds.includes(${JSON.stringify(subFirstId)}) && !zClick.subIds.includes(${JSON.stringify(subFirstId)}))
+      : true
+    return { topCount: zA.topIds.length, subCount: zA.subIds.length, aTabs: A.tabs.length,
+      overlap: overlap.length, activeInTop, activeNotInSub, partitionOk, favPersists, favGone,
+      subClickedUp, subTitles: zA.subTitles, topTitles: zA.topTitles }
   })()`)
 
   // 空页面：造一个无页签页面并选中，顶部应无该页面页签、编辑区显示空状态
@@ -583,7 +614,12 @@ async function runSmoke(wc) {
     return { pid, count: tabs.length, firstLen, newLen, onlyEmptyPara, independent: last.id !== tabs[0].id }
   })()`)
   await sleep(500)
-  const tabsAfterNew = await js(`document.querySelectorAll('.tab').length`)
+  const tabsAfterNew = await js(`(() => {
+    const s = window.__store
+    const pid = s.data.ui.activePageId
+    const page = s.data.notebooks.flatMap(n=>n.sections).flatMap(s=>s.pages).find(p=>p.id===pid)
+    return { topCount: document.querySelectorAll('.tab-bar .tab').length, dataCount: page.tabs.length }
+  })()`)
   await shot('smoke-tabs.png')
 
   await js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', ctrlKey: true, bubbles: true }))`)
@@ -595,11 +631,17 @@ async function runSmoke(wc) {
 
   await js(`(() => { const b = document.querySelector('.tab.is-active .tab-close'); if (b) b.click(); return !!b })()`)
   await sleep(700)
-  const tabsClosed = await js(`(() => ({
-    count: document.querySelectorAll('.tab').length,
-    active: document.querySelector('.tab.is-active .tab-title')?.textContent || null,
-    editorTitle: document.querySelector('.title-input')?.value || null,
-  }))()`)
+  const tabsClosed = await js(`(() => {
+    const s = window.__store
+    const pid = s.data.ui.activePageId
+    const page = s.data.notebooks.flatMap(n=>n.sections).flatMap(s=>s.pages).find(p=>p.id===pid)
+    return {
+      topCount: document.querySelectorAll('.tab-bar .tab').length,
+      dataCount: page ? page.tabs.length : -1,
+      active: document.querySelector('.tab.is-active .tab-title')?.textContent || null,
+      editorTitle: document.querySelector('.title-input')?.value || null,
+    }
+  })()`)
   console.log('[smoke] tabs:', JSON.stringify({ cascade, emptyPage, emptyUi, addViaPlus, newTab, tabsAfterNew, afterCycle, tabsClosed }))
   await shot('smoke-tabs-closed.png')
 

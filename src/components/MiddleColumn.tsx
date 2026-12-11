@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { FileText, History, ListTree, Plus, RotateCcw, Star, Trash2, X } from 'lucide-react'
-import { type Store, locatePage, locateSection, locateTabIndex, visiblePageIds } from '../store'
-import type { Page, Section, TrashItem } from '../types'
+import { type Store, inactiveTabs, locatePage, locateSection, locateTabIndex, visiblePageIds } from '../store'
+import type { Page, Section, Tab, TrashItem } from '../types'
 import { SECTION_COLORS } from '../types'
 import type { MenuItem } from './ContextMenu'
 import { formatFullTime, formatTime } from '../lib/utils'
@@ -25,6 +25,7 @@ interface Props {
   openMenu: (x: number, y: number, items: MenuItem[]) => void
   trashMode: boolean
   onExitTrash: () => void
+  onExportTab: (tab: Tab, kind: 'md' | 'html') => void
 }
 
 const dragProps = (type: 'page' | 'section' | 'tab', id: string) => ({
@@ -37,7 +38,7 @@ const dragProps = (type: 'page' | 'section' | 'tab', id: string) => ({
   onDragEnd: () => endDrag(),
 })
 
-export function MiddleColumn({ store, prompt, confirm, openMenu, trashMode, onExitTrash }: Props) {
+export function MiddleColumn({ store, prompt, confirm, openMenu, trashMode, onExitTrash, onExportTab }: Props) {
   const [dropKey, setDropKey] = useState<string | null>(null)
   const data = store.data
   const notebook = data?.notebooks.find((n) => n.id === data.ui.activeNotebookId) || data?.notebooks[0] || null
@@ -66,6 +67,9 @@ export function MiddleColumn({ store, prompt, confirm, openMenu, trashMode, onEx
   tagChips.length = Math.min(tagChips.length, 12)
 
   const viewTitle = view === 'section' ? '页面' : view === 'recent' ? '最近打开' : '收藏'
+
+  // 下级页签：当前选中页面下，既未选中也未收藏的页签（与顶层严格互斥）
+  const subLocs = inactiveTabs(data)
 
   const parseTags = (raw: string) =>
     raw
@@ -203,6 +207,27 @@ export function MiddleColumn({ store, prompt, confirm, openMenu, trashMode, onEx
       },
     ]
     openMenu(e.clientX, e.clientY, items)
+  }
+
+  /** 下级页签右键菜单：与顶层页签一致的能力（收藏/重命名/导出/关闭） */
+  const subTabMenu = (tab: Tab, e: React.MouseEvent) => {
+    e.preventDefault()
+    e.stopPropagation()
+    openMenu(e.clientX, e.clientY, [
+      { label: '收藏（常驻顶部）', onClick: () => store.toggleTabFavorite(tab.id) },
+      { separator: true },
+      {
+        label: '重命名页签',
+        onClick: async () => {
+          const title = await prompt({ title: '重命名页签', value: tab.title })
+          if (title) store.renameTab(tab.id, title)
+        },
+      },
+      { label: '导出 Markdown', onClick: () => onExportTab(tab, 'md') },
+      { label: '导出 HTML', onClick: () => onExportTab(tab, 'html') },
+      { separator: true },
+      { label: '关闭页签', onClick: () => store.closeTab(tab.id) },
+    ])
   }
 
   /** 分区项：接收 section（同级排序）与 page（迁移到该分区末尾） */
@@ -528,6 +553,28 @@ export function MiddleColumn({ store, prompt, confirm, openMenu, trashMode, onEx
                 </div>
               )}
               <div className="page-time">{formatTime(page.updatedAt)}</div>
+              {page.id === activePageId && subLocs.length > 0 && (
+                <div className="sub-tabs" role="tablist" aria-label="下级页签">
+                  {subLocs.map((loc) => (
+                    <div
+                      key={loc.tab.id}
+                      role="tab"
+                      className="sub-tab"
+                      data-sub-tab-id={loc.tab.id}
+                      title={`${loc.tab.title}（点击切换；右键收藏/重命名/导出/关闭）`}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onExitTrash()
+                        store.activateTab(loc.tab.id)
+                      }}
+                      onContextMenu={(e) => subTabMenu(loc.tab, e)}
+                    >
+                      <span className="sub-tab-dot" style={{ background: loc.section.color }} />
+                      <span className="sub-tab-title">{loc.tab.title || '未命名页签'}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )
         })}

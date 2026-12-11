@@ -17,10 +17,21 @@ export interface ChangeItem {
 }
 
 /** 当前版本号：左上角徽标与设置页展示 */
-export const APP_VERSION = '2.0.13'
+export const APP_VERSION = '2.0.14'
 
 /** 更新日志，按版本倒序（最新在前） */
 export const CHANGELOG: ChangeItem[] = [
+  {
+    version: '2.0.14',
+    date: '2026-12-11',
+    summary: '页签分两级展示：顶层只留选中与收藏，其余归入所属页面下级',
+    changes: [
+      '顶层页签栏收窄为「当前选中页签 + 收藏常驻页签」，未选中未收藏的页签不再挤占顶部',
+      '中栏选中页面卡片下新增下级页签区，集中展示该页面其余页签，点击即切换并上移顶层',
+      '两级严格互斥：切换、收藏、取消收藏后两区同步更新，选中状态与 Ctrl+Tab 切换行为不变',
+      '下级页签支持右键收藏、重命名、导出 Markdown/HTML、关闭',
+    ],
+  },
   {
     version: '2.0.13',
     date: '2026-11-30',

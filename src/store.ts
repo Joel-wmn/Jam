@@ -364,16 +364,17 @@ export function allTabs(data: Data | null): TabLoc[] {
 }
 
 /**
- * 顶部页签栏的级联集合：当前中栏选中页面的全部页签 + 全库已收藏页签（去重、按创建时间）。
- * 未收藏页签随中栏选中页面切换；收藏页签常驻，不受切换影响。
+ * 顶层页签栏集合：当前选中的页签 + 全库已收藏页签（去重、按创建时间）。
+ * 收窄为「选中 + 收藏」两项；未选中且未收藏的页签不进顶层，改由所属页面在中栏的下级页签区展示。
+ * 收藏页签常驻顶层，不受中栏页面切换影响。
  */
 export function visibleTabs(data: Data | null): TabLoc[] {
   if (!data) return []
-  const selectedPageId = data.ui.activePageId
+  const activeId = data.ui.activeTabId
   const seen = new Set<string>()
   const out: TabLoc[] = []
   for (const loc of allTabs(data)) {
-    if (loc.page.id === selectedPageId || loc.tab.favorite) {
+    if (loc.tab.id === activeId || loc.tab.favorite) {
       if (!seen.has(loc.tab.id)) {
         seen.add(loc.tab.id)
         out.push(loc)
@@ -381,6 +382,19 @@ export function visibleTabs(data: Data | null): TabLoc[] {
     }
   }
   return out
+}
+
+/**
+ * 中栏选中页面卡片下的「下级页签」：当前页面里既未选中、也未收藏的页签。
+ * 与 visibleTabs 严格互斥——集合判定共用同一组条件（active / favorite），任一页签只会落在其中一处。
+ * 点击下级页签即激活，active 变化后自动上移到顶层、并从下级消失。
+ */
+export function inactiveTabs(data: Data | null): TabLoc[] {
+  if (!data) return []
+  const pageId = data.ui.activePageId
+  const activeId = data.ui.activeTabId
+  if (!pageId) return []
+  return allTabs(data).filter((loc) => loc.page.id === pageId && loc.tab.id !== activeId && !loc.tab.favorite)
 }
 
 /** 按 id 定位页签及其从属四层。 */
@@ -774,14 +788,17 @@ export function useStore() {
           reconcileActive(d)
         }),
 
-      /** Ctrl+Tab 在当前顶部可见页签（当前页面页签 + 收藏页签）间循环 */
+      /** Ctrl+Tab 在当前页面的全部页签间循环（保持原切换行为，不受顶层收窄影响） */
       cycleTab: (delta: number) =>
         withData((d) => {
-          const tabs = visibleTabs(d)
-          if (tabs.length < 2) return
-          const idx = tabs.findIndex((t) => t.tab.id === d.ui.activeTabId)
+          const pageId = d.ui.activePageId
+          if (!pageId) return
+          const page = locatePage(d, pageId)?.page
+          if (!page || page.tabs.length < 2) return
+          const tabs = page.tabs
+          const idx = tabs.findIndex((t) => t.id === d.ui.activeTabId)
           const next = tabs[((idx < 0 ? 0 : idx) + delta + tabs.length) % tabs.length]
-          activateTabInData(d, next.tab.id)
+          activateTabInData(d, next.id)
         }),
 
       // ---- 笔记本（第 1 层）----

@@ -62,7 +62,7 @@ export default function App() {
   const data = store.data
   const theme = data?.ui.theme || 'light'
   const skin = data?.ui.skin || 'paper'
-  // 顶部页签级联：当前中栏选中页面的页签 + 全库收藏页签（常驻）
+  // 顶层页签：当前选中页签 + 全库收藏页签（常驻）；其余页签在中栏所属页面下展示
   const tabLocs = visibleTabs(data)
   const activeTabId = data?.ui.activeTabId || null
   const activePageId = data?.ui.activePageId || null
@@ -266,6 +266,7 @@ export default function App() {
         openMenu={openMenu}
         trashMode={trashMode}
         onExitTrash={() => setTrashMode(false)}
+        onExportTab={(tab, kind) => void voidExportTab(tab, kind)}
       />
 
       <div className="splitter" onMouseDown={(e) => { e.preventDefault(); setDragging('list') }} />

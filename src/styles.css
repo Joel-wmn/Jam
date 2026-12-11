@@ -646,7 +646,7 @@ body.jam-dragging {
   color: #c9a227;
   flex: none;
 }
-/* 页签数徽标：页签实体在顶部栏，这里只做数量提示 */
+/* 页签数徽标：页签分两级展示（顶层选中+收藏 / 中栏页面下级），这里统计该页面页签总数 */
 .page-tabcount {
   flex: none;
   min-width: 16px;
@@ -662,6 +662,46 @@ body.jam-dragging {
 }
 [data-theme='dark'] .page-star {
   color: #e5c07b;
+}
+
+/* 下级页签：选中页面卡片内缩进展示「未选中且未收藏」的页签，与顶层严格互斥 */
+.sub-tabs {
+  margin: 6px 0 0 6px;
+  padding: 3px 0 2px 8px;
+  border-left: 2px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.sub-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--text-dim);
+  cursor: default;
+  user-select: none;
+  min-width: 0;
+}
+.sub-tab:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+.sub-tab-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  opacity: 0.85;
+}
+.sub-tab-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .page-tags {
   display: flex;
